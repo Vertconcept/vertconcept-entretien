@@ -2492,6 +2492,7 @@ function getData() {
 function getNomClient(iv, clients) {
   if (iv.type === 'chantier' && iv.chantierId) { const ch = (appData.chantiers || []).find(x => x.id === iv.chantierId); return '🏗️ ' + (ch ? (ch.nom || 'Chantier') : 'Chantier'); }
   if (iv.clientId === 'tonte-collective') return iv.clientNom || '🌿 Tournée tonte';
+  if (!iv.clientId && iv.clientNomLibre) return '✍️ ' + iv.clientNomLibre;
   const c = clients.find(c => c.id === iv.clientId);
   return c ? c.nom : 'Client inconnu';
 }
@@ -3203,6 +3204,11 @@ function renderPlanningSemail() {
         <div class="client-name">${ordreBadge}${getNomClient(iv, clients)}</div>
         ${iv.clientPrevenu ? '<div style="display:inline-block;background:#e6b800;color:#3a2f00;font-size:0.66rem;font-weight:800;padding:1px 7px;border-radius:20px;margin:2px 0">📢 Client prévenu</div>' : ''}
         ${(iv.prePlanning && iv.statut === 'planifie') ? '<div style="display:inline-block;background:#8e44ad22;color:#8e44ad;font-size:0.66rem;font-weight:800;padding:1px 7px;border-radius:20px;margin:2px 0">🗓️ pré-planning</div>' : ''}
+        ${(iv.prePlanning && iv.origine === 'Secrétariat') ? `<div style="display:inline-block;background:#2980b922;color:#2980b9;font-size:0.66rem;font-weight:800;padding:1px 7px;border-radius:20px;margin:2px 0">📨 Secrétariat — à confirmer</div>
+        <div onclick="event.stopPropagation()" style="margin:4px 0;display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn btn-sm" style="background:#35503a;color:#fff" onclick="ouvrirEditionIntervention('${iv.id}')">✅ Confirmer / compléter</button>
+          <button class="btn btn-sm btn-danger" onclick="retirerPreplanning('${iv.id}')">❌ Retirer</button>
+        </div>` : ''}
         <div class="interv-meta">${iv.type}${iv.dureeType === 'matin' ? ' · 🌅 matin' : iv.dureeType === 'apresmidi' ? ' · 🌇 aprem' : ''}</div>
         <div class="equipe-chips">${membres.map(m=>`<span class="equipe-chip-sm">${m}</span>`).join('')}</div>
         ${statutBadgeHtml(iv.statut)}
@@ -4339,6 +4345,14 @@ function supprimerIntervention() {
   fermerModal('modal-intervention');
   fermerModal('modal-detail');
 }
+// Retire une entrée de pré-planning proposée par le secrétariat (sans l'ouvrir).
+function retirerPreplanning(id) {
+  const iv = (appData.interventions || []).find(x => x.id === id);
+  if (!iv) return;
+  const qui = iv.clientNomLibre || getNomClient(iv, appData.clients || []);
+  if (!confirm(`Retirer cette proposition de pré-planning (${qui}) ?`)) return;
+  deleteDoc('interventions', id);
+}
 
 // =====================================================
 // MODAL DÉTAIL
@@ -5276,6 +5290,11 @@ function renderRdv() {
         <div>
           <div style="font-size:1.02rem;font-weight:800">${esc(r.nom) || 'Sans nom'}</div>
           <div style="font-size:0.82rem;color:var(--gris)">${quand}${r.type ? ' · ' + esc(r.type) : ''}</div>
+          ${(r.aCompleter || r.division || r.origine === 'Secrétariat') ? `<div style="margin-top:3px;display:flex;gap:5px;flex-wrap:wrap">
+            ${r.aCompleter ? '<span style="background:#e67e22;color:#fff;font-size:0.64rem;font-weight:800;padding:1px 7px;border-radius:20px">✍️ à compléter</span>' : ''}
+            ${r.division ? `<span style="background:#35503a22;color:#35503a;font-size:0.64rem;font-weight:800;padding:1px 7px;border-radius:20px">${esc(r.division)}</span>` : ''}
+            ${r.origine === 'Secrétariat' ? '<span style="background:#2980b922;color:#2980b9;font-size:0.64rem;font-weight:800;padding:1px 7px;border-radius:20px">📨 Secrétariat</span>' : ''}
+          </div>` : ''}
         </div>
         <span style="background:${st.c};color:#fff;font-size:0.68rem;font-weight:800;padding:2px 9px;border-radius:20px;white-space:nowrap">${st.label}</span>
       </div>
