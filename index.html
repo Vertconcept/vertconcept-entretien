@@ -2541,6 +2541,55 @@ function renderCurrentPage() {
   updateNotifBadge();
 }
 
+// =====================================================
+// CHARGEMENT DIFFÉRÉ (lazy) — on n'ouvre les collections lourdes
+// qu'à la 1re ouverture de la page qui en a besoin. Démarrage + léger.
+// =====================================================
+const _subs = {}; // collections déjà abonnées (évite les doublons)
+function pageActive(n) { return document.getElementById('page-' + n)?.classList.contains('active'); }
+
+// Que re-rendre quand une collection différée reçoit une mise à jour (temps réel).
+const DEFERRED_RENDER = {
+  rdv:                 () => { if (pageActive('rdv')) renderRdv(); },
+  rdvPhotos:           () => { if (pageActive('rdv')) renderRdv(); },
+  tontesPassages:      () => { if (pageActive('tontes')) renderTontes(); },
+  pannes:              () => { if (pageActive('materiel')) renderMateriel(); },
+  achats:              () => { if (pageActive('materiel')) renderMateriel(); },
+  contrats:            () => { if (pageActive('contrats')) renderContrats(); if (pageActive('facturation')) renderContratsAFacturer(); },
+  chantierPlanning:    () => { if (pageActive('creation')) renderCreation(); if (pageActive('chantier-detail')) renderChantierDetail(); },
+  reservationsCreation:() => { if (pageActive('creation')) renderCreation(); },
+  chantierHeures:      () => { if (pageActive('chantier-detail')) renderChantierDetail(); },
+  chantierMateriaux:   () => { if (pageActive('chantier-detail')) renderChantierDetail(); },
+  chantierMessages:    () => { if (pageActive('chantier-detail')) renderChantierDetail(); },
+  chantierSupplements: () => { if (pageActive('chantier-detail')) renderChantierDetail(); },
+  chantierAppro:       () => { if (pageActive('chantier-detail')) renderChantierDetail(); },
+  chantierDegats:      () => { if (pageActive('chantier-detail')) renderChantierDetail(); },
+  chantierMachines:    () => { if (pageActive('chantier-detail')) renderChantierDetail(); },
+};
+
+// Abonne une collection une seule fois, puis la maintient en temps réel.
+function ensureCollection(col) {
+  if (_subs[col]) return;
+  _subs[col] = db.collection(col).onSnapshot(snap => {
+    appData[col] = snap.docs.map(d => d.data());
+    (DEFERRED_RENDER[col] || function(){})();
+  }, err => console.error('Firestore ' + col + ' :', err && err.message));
+}
+
+// Collections à charger à la 1re ouverture de chaque page.
+const PAGE_COLLECTIONS = {
+  rdv: ['rdv', 'rdvPhotos'],
+  tontes: ['tontesPassages'],
+  materiel: ['pannes', 'achats'],
+  contrats: ['contrats', 'tontesPassages'],
+  facturation: ['contrats', 'tontesPassages'],
+  creation: ['chantierPlanning', 'reservationsCreation'],
+  'chantier-detail': ['chantierPlanning', 'chantierHeures', 'chantierMateriaux', 'chantierMessages', 'chantierSupplements', 'chantierAppro', 'chantierDegats', 'chantierMachines'],
+};
+function ensurePageData(name) {
+  (PAGE_COLLECTIONS[name] || []).forEach(ensureCollection);
+}
+
 function initFirestore() {
   showLoading(true);
   let clientsReady = false, intervReady = false;
@@ -2563,14 +2612,15 @@ function initFirestore() {
     else renderCurrentPage();
   }, err => { showLoading(false); alert('Erreur Firebase interventions : ' + err.message); });
 
-  ['machines','pannes','achats','stock'].forEach(col => {
+  // Collections légères utiles tout de suite (fiches d'intervention, planning).
+  ['machines','stock'].forEach(col => {
     db.collection(col).onSnapshot(snap => {
       appData[col] = snap.docs.map(d => d.data());
       if (clientsReady && intervReady) renderCurrentPage();
     });
   });
 
-  // Stock d'interventions à planifier
+  // Stock d'interventions à planifier (affiché dans le planning)
   db.collection('backlog').onSnapshot(snap => {
     appData.backlog = snap.docs.map(d => d.data());
     if (document.getElementById('page-planning')?.classList.contains('active')) renderBacklog();
@@ -2580,77 +2630,24 @@ function initFirestore() {
     if (document.getElementById('page-creation')?.classList.contains('active')) renderBacklogCreation();
   });
 
-  // Journal des tontes réellement effectuées (passages par client)
-  db.collection('tontesPassages').onSnapshot(snap => {
-    appData.tontesPassages = snap.docs.map(d => d.data());
-    if (document.getElementById('page-tontes')?.classList.contains('active')) renderTontes();
-  });
-
-  // Chantiers (création)
+  // Chantiers : transversal (fiches, clients, création…) -> gardé au démarrage.
   db.collection('chantiers').onSnapshot(snap => {
     appData.chantiers = snap.docs.map(d => d.data());
     if (document.getElementById('page-creation')?.classList.contains('active')) renderCreation();
     if (document.getElementById('page-chantier-detail')?.classList.contains('active')) renderChantierDetail();
   });
-  db.collection('chantierHeures').onSnapshot(snap => {
-    appData.chantierHeures = snap.docs.map(d => d.data());
-    if (document.getElementById('page-chantier-detail')?.classList.contains('active')) renderChantierDetail();
-  });
-  db.collection('chantierMateriaux').onSnapshot(snap => {
-    appData.chantierMateriaux = snap.docs.map(d => d.data());
-    if (document.getElementById('page-chantier-detail')?.classList.contains('active')) renderChantierDetail();
-  });
-  db.collection('chantierMessages').onSnapshot(snap => {
-    appData.chantierMessages = snap.docs.map(d => d.data());
-    if (document.getElementById('page-chantier-detail')?.classList.contains('active')) renderChantierDetail();
-  });
-  db.collection('chantierSupplements').onSnapshot(snap => {
-    appData.chantierSupplements = snap.docs.map(d => d.data());
-    if (document.getElementById('page-chantier-detail')?.classList.contains('active')) renderChantierDetail();
-  });
-  db.collection('chantierAppro').onSnapshot(snap => {
-    appData.chantierAppro = snap.docs.map(d => d.data());
-    if (document.getElementById('page-chantier-detail')?.classList.contains('active')) renderChantierDetail();
-  });
-  db.collection('chantierPlanning').onSnapshot(snap => {
-    appData.chantierPlanning = snap.docs.map(d => d.data());
-    if (document.getElementById('page-creation')?.classList.contains('active')) renderCreation();
-  });
-  db.collection('reservationsCreation').onSnapshot(snap => {
-    appData.reservationsCreation = snap.docs.map(d => d.data());
-    if (document.getElementById('page-creation')?.classList.contains('active')) renderCreation();
-  });
-  db.collection('chantierDegats').onSnapshot(snap => {
-    appData.chantierDegats = snap.docs.map(d => d.data());
-    if (document.getElementById('page-chantier-detail')?.classList.contains('active')) renderChantierDetail();
-  });
-  db.collection('chantierMachines').onSnapshot(snap => {
-    appData.chantierMachines = snap.docs.map(d => d.data());
-    if (document.getElementById('page-chantier-detail')?.classList.contains('active')) renderChantierDetail();
-  });
+
+  // Congés (badge + absences dans le planning)
   db.collection('conges').onSnapshot(snap => {
     appData.conges = snap.docs.map(d => d.data());
     updateCongesBadge();
     if (document.getElementById('page-conges')?.classList.contains('active')) renderConges();
   });
 
-  // Contrats d'entretien
-  db.collection('contrats').onSnapshot(snap => {
-    appData.contrats = snap.docs.map(d => d.data());
-    if (document.getElementById('page-contrats')?.classList.contains('active')) renderContrats();
-    if (document.getElementById('page-facturation')?.classList.contains('active')) renderContratsAFacturer();
-  });
-
-  // Rendez-vous clients (mini-CRM — Marco + Justin)
-  db.collection('rdv').onSnapshot(snap => {
-    appData.rdv = snap.docs.map(d => d.data());
-    if (document.getElementById('page-rdv')?.classList.contains('active')) renderRdv();
-  });
-  // Photos des RDV (1 document par photo, pour ne pas saturer le doc RDV)
-  db.collection('rdvPhotos').onSnapshot(snap => {
-    appData.rdvPhotos = snap.docs.map(d => d.data());
-    if (document.getElementById('page-rdv')?.classList.contains('active')) renderRdv();
-  });
+  // NB : rdv, rdvPhotos (photos lourdes), tontesPassages, contrats, pannes,
+  // achats, reservationsCreation et les sous-collections chantier* ne sont
+  // PLUS chargées ici — elles le sont à la 1re ouverture de leur page
+  // (voir ensurePageData / showPage), pour un démarrage beaucoup plus rapide.
 
   // Frais de fonctionnement des tontes (doc unique)
   db.collection('config').doc('fraisTontes').onSnapshot(snap => {
@@ -2767,6 +2764,7 @@ function showPage(name) {
   document.getElementById('page-' + name).classList.add('active');
   document.getElementById('nav-' + name)?.classList.add('active');
   document.getElementById('bnav-' + name)?.classList.add('active');
+  ensurePageData(name); // charge (1re fois) les collections propres à cette page
   if (name === 'planning') renderPlanning();
   if (name === 'fiches') renderFiche();
   if (name === 'clients') renderClients();
@@ -7720,14 +7718,20 @@ function modifierCoutMateriau(id) {
 // =====================================================
 // SAUVEGARDE / RESTAURATION (Marco)
 // =====================================================
-function exporterSauvegarde() {
-  const data = {
-    _app: 'Vertconcept Entretien', _version: 1, _date: new Date().toISOString(),
-    clients: appData.clients, interventions: appData.interventions, contrats: appData.contrats,
-    machines: appData.machines, pannes: appData.pannes, achats: appData.achats, stock: appData.stock, backlog: appData.backlog, backlogCreation: appData.backlogCreation,
-    chantiers: appData.chantiers, chantierHeures: appData.chantierHeures, chantierMateriaux: appData.chantierMateriaux, chantierMessages: appData.chantierMessages, chantierSupplements: appData.chantierSupplements, chantierAppro: appData.chantierAppro, chantierPlanning: appData.chantierPlanning, chantierDegats: appData.chantierDegats, chantierMachines: appData.chantierMachines, conges: appData.conges,
-    config: { fraisTontes, fraisFacturation: fraisFactu }
-  };
+async function exporterSauvegarde() {
+  // Va chercher les données FRAÎCHES directement dans Firestore au moment de
+  // l'export : la sauvegarde reste complète même si certaines collections
+  // n'ont pas encore été ouvertes dans cette session (chargement différé).
+  const cols = ['clients','interventions','contrats','machines','pannes','achats','stock','backlog','backlogCreation','chantiers','chantierHeures','chantierMateriaux','chantierMessages','chantierSupplements','chantierAppro','chantierPlanning','chantierDegats','chantierMachines','conges','reservationsCreation'];
+  const data = { _app: 'Vertconcept Entretien', _version: 1, _date: new Date().toISOString() };
+  try {
+    const snaps = await Promise.all(cols.map(c => db.collection(c).get()));
+    cols.forEach((c, i) => { data[c] = snaps[i].docs.map(d => d.data()); });
+  } catch (e) {
+    alert('❌ Export impossible : ' + (e && e.message ? e.message : e));
+    return;
+  }
+  data.config = { fraisTontes, fraisFacturation: fraisFactu };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
